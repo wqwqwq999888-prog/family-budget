@@ -6,7 +6,7 @@ const monthKey = () => cY + '-' + String(cM + 1).padStart(2, '0');
 const endOfMonth = month => month + '-' + new Date(+month.slice(0,4), +month.slice(5), 0).getDate();
 const money = value => fmt(Number(value) || 0);
 const safe = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-const recordId = () => crypto.randomUUID();
+const recordId = () => crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');
 const accountName = id => accts.find(a => String(a.id) === String(id))?.name || '原帳戶';
 const totalOf = (rows, amount) => rows.reduce((sum, row) => sum + Number(amount(row) || 0), 0);
 const ordering = (a,b) => a.date.localeCompare(b.date) || (a.order ?? 0) - (b.order ?? 0);
@@ -101,7 +101,7 @@ function plansFor(month) {
 function recordActual(m) {
   const [year, month] = m.date.split('-').map(Number);
   const entryId = nid++;
-  if (m.kind === 'income') entries.push({id:entryId, year, month:month-1, date:m.date, type:'income', name:m.name, source:m.name, acct:accountName(m.to), amt:m.amount, note:'', movement:m.id});
+  if (m.kind === 'income') entries.push({id:entryId, year, month:month-1, date:m.date, type:'income', name:m.name, source:m.incomeSource || financeIncomeSource(m), acct:accountName(m.to), amt:m.amount, note:'', movement:m.id});
   if (m.kind === 'expense') entries.push({id:entryId, year, month:month-1, date:m.date, type:'expense', cat:m.category, acct:accountName(m.from), amt:m.amount, note:m.name, movement:m.id});
 }
 
@@ -114,9 +114,9 @@ function autoPost() {
   while (cursor.toISOString().slice(0,7) <= now.slice(0,7)) {
     const month = cursor.toISOString().slice(0,7);
     for (const p of periodicPlans(month)) {
-      if (p.kind !== 'income' || !p.auto || p.date > now || p.date < finance.opening.date || finance.movements.some(m => m.plan === p.id)) continue;
-      if (entries.some(e => e.year === +month.slice(0,4) && e.month === +month.slice(5)-1 && e.type === 'income' && (e.name === p.name || (e._auto && incomeSourceOf(e) === incomeSourceOf(p) && e.acct === accountName(p.account))))) continue;
-      added.push({id:'auto:'+p.id,date:p.date,kind:'income',name:p.name,amount:p.amount,to:p.account,plan:p.id,order:-1});
+      if (p.kind !== 'income' || !accts.some(a=>String(a.id)===String(p.account)&&!a.archived) || !p.auto || p.date > now || p.date < finance.opening.date || finance.movements.some(m => m.plan === p.id)) continue;
+      if (entries.some(e => e.year === +month.slice(0,4) && e.month === +month.slice(5)-1 && e.type === 'income' && (e.name === p.name || (e._auto && financeIncomeSource(e) === (p.incomeSource || financeIncomeSource(p)) && e.acct === accountName(p.account))))) continue;
+      added.push({id:'auto:'+p.id,date:p.date,kind:'income',name:p.name,incomeSource:p.incomeSource,amount:p.amount,to:p.account,plan:p.id,order:-1});
     }
     cursor.setUTCMonth(cursor.getUTCMonth()+1);
   }
@@ -129,7 +129,21 @@ function autoPost() {
 
 const field = (name,label,type='text',value='',extra='') => '<label>'+safe(label)+'<input name="'+name+'" type="'+type+'" value="'+safe(value)+'" '+extra+'></label>';
 const select = (name,label,options,current='') => '<label>'+safe(label)+'<select name="'+name+'"><option value="">請選擇</option>'+options.map(([value,text]) => '<option value="'+safe(value)+'"'+(String(value)===String(current)?' selected':'')+'>'+safe(text)+'</option>').join('')+'</select></label>';
-const accountOptions = () => accts.map(a => [a.id,a.name+' · '+money(a.bal)]);
+const accountOptions = (current='') => accts.filter(a=>!a.archived || String(a.id)===String(current))
+  .map(a => [a.id,a.name+' · '+money(a.bal)+(a.archived?'（已停用）':'')]);
+const standardIncomeSources=['游先生','蕭小姐','政府補助','鬥陣買','其他'];
+function financeIncomeSource(value) {
+  const source=incomeSourceOf(value);
+  return source==='育兒津貼'?'政府補助':source==='其他收入'?'其他':source;
+}
+const incomeSourceField = current => select('incomeSource','收入來源',[...new Set([...standardIncomeSources,current].filter(Boolean))].map(name=>[name,name]),current);
+function showIncomeSource(selectName) {
+  const form=document.querySelector('#finance-dialog form');
+  const kind=form.elements[selectName], source=form.elements.incomeSource;
+  const update=()=>{source.closest('label').hidden=!!kind && kind.value!=='income';source.required=!source.closest('label').hidden;};
+  kind?.addEventListener('change',update);
+  update();
+}
 const financeAction = (action,label) => '<button class="btn-add" type="button" onclick="'+action+'">'+safe(label)+'</button>';
 const financeRow = (title, description, buttons='') => '<div class="finance-row"><strong>'+safe(title)+'</strong><div>'+safe(description)+'</div>'+buttons+'</div>';
 
@@ -140,7 +154,7 @@ function financeForm(title, markup, save) {
   const dialog = document.getElementById('finance-dialog');
   dialog.querySelector('h2').textContent = title;
   const form = dialog.querySelector('form');
-  form.innerHTML = markup + '<div role="alert" class="finance-error"></div><button class="btn-add" type="submit">儲存</button>';
+  form.innerHTML = markup + '<footer class="finance-save"><div role="alert" class="finance-error"></div><button class="btn-add" type="submit">儲存</button></footer>';
   form.onsubmit = event => {
     event.preventDefault();
     try {
@@ -159,8 +173,8 @@ function required(value,label) {
   if (!String(value || '').trim()) throw Error('請填寫'+label);
   return value;
 }
-function account(value) {
-  if (!accts.some(a => String(a.id) === String(value))) throw Error('請選擇帳戶');
+function account(value,current='') {
+  if (!accts.some(a => String(a.id) === String(value) && (!a.archived || String(a.id)===String(current)))) throw Error('請選擇帳戶');
   return value;
 }
 
@@ -179,7 +193,7 @@ function openRule(key='',legacy=null) {
   const date = new Date(+today.slice(0,4),+today.slice(5,7),1);
   const next = date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0');
   financeForm('固定收支設定',field('name','名稱','text',old?.name,'required')+
-    select('kind','類型',[['income','固定收入'],['expense','固定支出'],['loan','貸款月付']],old?.kind || 'income')+
+    select('kind','類型',[['income','固定收入'],['expense','固定支出'],['loan','貸款月付']],old?.kind || 'income')+incomeSourceField(old?.incomeSource||(old?financeIncomeSource(old):''))+
     field('month','生效月份','month',old?next:month,'required')+field('amount','金額（0 元起停止）','number',old?.amount,'required min="0"')+
     field('day','每月幾日','number',old?.day,'required min="1" max="31"')+select('account','入帳／付款帳戶',accountOptions(),old?.account)+
     '<label><input name="auto" type="checkbox" '+(old?.auto?'checked':'')+'>收入到設定日自動入帳</label>', f=>{
@@ -191,21 +205,32 @@ function openRule(key='',legacy=null) {
       finance.rules.push({...f,key:id,amount:Number(f.amount),day:Number(f.day),auto:f.kind==='income' && !!f.auto,account:account(f.account)});
       financeSave();
     });
+  showIncomeSource('kind');
 }
 
 function openPlan(id='') {
   const old = finance.plans.find(p=>p.id===id);
   if (old && finance.movements.some(m=>m.plan===id)) return old.kind==='income'?openAllocation(id):undefined;
   financeForm('年度收支項目',field('name','名稱','text',old?.name,'required')+
-    select('kind','類型',[['income','收入'],['expense','支出']],old?.kind || 'income')+
+    select('kind','類型',[['income','收入'],['expense','支出']],old?.kind || 'income')+incomeSourceField(old?.incomeSource||(old?financeIncomeSource(old):''))+
     field('month','預計月份','month',old?.month || monthKey(),'required')+field('date','已知到期日','date',old?.date)+
-    field('amount','預估金額','number',old?.amount,'min="0"')+select('account','預計帳戶',accountOptions(),old?.account)+
+    field('amount','預估金額','number',old?.amount,'min="0"')+select('account','預計帳戶（可稍後選）',accountOptions(old?.account),old?.account)+field('newAccount','或新增帳戶／存錢罐')+
     (old?select('enabled','本年度狀態',[['yes','沿用'],['no','取消']],old.enabled===false?'no':'yes'):''),
     f=>{
       if (f.date && !f.date.startsWith(f.month)) throw Error('日期須與預計月份一致');
+      if(f.newAccount.trim() && f.account) throw Error('請選擇既有帳戶或填寫新帳戶名稱');
+      if(f.newAccount.trim()) {
+        const name=f.newAccount.trim();
+        if(accts.some(a=>a.name===name)) throw Error('已經有同名的帳戶');
+        const created={id:nid++,name,bal:0};
+        accts.push(created);
+        f.account=String(created.id);
+      }
+      delete f.newAccount;
       const plan={...old,...f,id:id||recordId(), amount:f.amount===''?null:Number(f.amount),enabled:f.enabled!=='no',draft:old?.draft??false,allocations:old?.allocations||[]};
       finance.plans=finance.plans.filter(p=>p.id!==plan.id).concat(plan);financeSave();
     });
+  showIncomeSource('kind');
 }
 
 function openAllocation(id) {
@@ -244,9 +269,9 @@ function openMovement(kind,id='',edit='') {
   if(existingBill && !bills.some(([id])=>id===existingBill.id)) bills.push([existingBill.id,existingBill.name]);
   financeForm(kinds[kind],field('date',stock?'交割日':'實際日期','date',old?.date || (monthKey()===todayTW().slice(0,7)?todayTW():endOfMonth(monthKey())),'required')+
     (stock?field('tradeDate','成交日','date',old?.tradeDate || todayTW(),'required'):'')+
-    field('name','名稱','text',old?.name || p?.name)+field('amount',stock?'實際交割淨額':'金額','number',old?.amount ?? p?.amount,'required min="0.01" step="0.01"')+
-    (gets?select('to','入帳帳戶',accountOptions(),old?.to || (kind==='income'?p?.account:'')):'')+
-    (pays?select('from','扣款帳戶',accountOptions(),old?.from || p?.account):'')+
+    field('name','名稱','text',old?.name || p?.name)+(kind==='income'?incomeSourceField(old?.incomeSource || p?.incomeSource || ((old||p)?financeIncomeSource(old||p):'')):'')+field('amount',stock?'實際交割淨額':'金額','number',old?.amount ?? p?.amount,'required min="0.01" step="0.01"')+
+    (gets?select('to','入帳帳戶',accountOptions(old?.to),old?.to || (kind==='income'?p?.account:'')):'')+
+    (pays?select('from','扣款帳戶',accountOptions(old?.from),old?.from || p?.account):'')+
     (kind==='expense'?select('category','類別',cats.map(c=>[c,c]),old?.category || (cats.includes(p?.name)?p.name:'')):'')+
     (kind==='card'?select('bill','信用卡帳單',bills,old?.bill):'')+
     (kind==='loan'?select('loan','貸款',loanOptions(),old?.loan)+field('balance','查到的剩餘貸款本金','number',old?.checkedBalance,'min="0" step="0.01"'):'')+
@@ -263,10 +288,11 @@ function openMovement(kind,id='',edit='') {
         if(assigned>amount || (assigned && m.date!==old.date)) throw Error('這筆收入已有分配，請先核對已完成的分配');
       }
       if (m.date>todayTW() && !stock) throw Error('實際日期不可晚於今天');
-      if (gets) m.to=account(f.to);
+      if (gets) m.to=account(f.to,old?.to);
+      if(kind==='income') m.incomeSource=f.incomeSource;
       if (old?.kind==='income' && old.to!==m.to && finance.movements.some(x=>x.allocation && finance.plans.find(p=>p.id===old.plan)?.allocations.some(a=>a.id===x.allocation))) throw Error('這筆收入已有分配，請先核對入帳帳戶');
       if(old?.kind==='income' && old.plan && m.date.slice(0,7)!==old.date.slice(0,7) && old.id.startsWith('auto:')) throw Error('固定收入實際入帳須保留原月份');
-      if (pays) m.from=account(f.from);
+      if (pays) m.from=account(f.from,old?.from);
       if (m.from && m.from===m.to) throw Error('請選擇不同的轉出與轉入帳戶');
       if (kind==='expense') m.category=required(f.category,'支出類別');
       if (kind==='card') {
@@ -296,6 +322,7 @@ function openMovement(kind,id='',edit='') {
       }
       commitFinance([m],old?[old.id]:[]);
     });
+  if(kind==='income') showIncomeSource('kind');
   if (pays) {
     const form=document.querySelector('#finance-dialog form');
     const preview=document.createElement('p');
@@ -392,6 +419,22 @@ function openValuation() {
   });
 }
 
+function switchFinanceYear(value, month=cM) {
+  const year=Number(value);
+  if(!Number.isInteger(year) || year<1900 || year>2200) return;
+  cY=year;cM=month;rememberView();
+  document.getElementById('mlabel').textContent=MN[cM];
+  document.getElementById('yr-label').textContent=cY;
+  document.getElementById('h-yr').textContent=cY;
+  go('finance');
+}
+function financeYearChooser() {
+  const current=Number(todayTW().slice(0,4));
+  const years=[...new Set([current-1,current,current+1,cY-1,cY,cY+1,...finance.years,
+    ...finance.plans.map(p=>Number(p.month.slice(0,4))),...entries.map(e=>e.year),
+    ...ccbills.map(c=>c.year),...finance.rules.map(r=>Number(r.month.slice(0,4)))])].filter(Number.isInteger).sort((a,b)=>a-b);
+  return '<label>查看年份 <select onchange="switchFinanceYear(this.value)">'+years.map(year=>'<option'+(year===cY?' selected':'')+'>'+year+'</option>').join('')+'</select></label> ';
+}
 function startFinanceYear() {
   const year=cY+1;
   if (!finance.years.includes(year)) {
@@ -406,11 +449,7 @@ function startFinanceYear() {
     });
     financeSave();
   }
-  cY=year;cM=0;rememberView();
-  document.getElementById('mlabel').textContent=MN[0];
-  document.getElementById('yr-label').textContent=cY;
-  document.getElementById('h-yr').textContent=cY;
-  go('finance');
+  switchFinanceYear(year,0);
 }
 
 function confirmFinanceYear() {
@@ -430,14 +469,14 @@ function existingActual(p) {
   if (!p.periodic || p.kind!=='income') return null;
   const ym=p.date.slice(0,7);
   const old=entries.find(e=>!e.movement && e.type==='income' && e.year===+ym.slice(0,4) && e.month===+ym.slice(5)-1 &&
-    (e.name===p.name || (e._auto && incomeSourceOf(e)===incomeSourceOf(p) && e.acct===accountName(p.account))));
+    (e.name===p.name || (e._auto && financeIncomeSource(e)===(p.incomeSource || financeIncomeSource(p)) && e.acct===accountName(p.account))));
   return old?.amt ?? null;
 }
 function renderPlanRow(p) {
   const actual=existingActual(p);
   const allocated=totalOf(p.allocations,a=>a.amount);
   const completed=totalOf(finance.movements.filter(m=>p.allocations.some(a=>a.id===m.allocation)),m=>m.amount);
-  const info=['預計 '+(p.date||p.month)+' · '+(p.amount===null?'金額待定':money(p.amount)),
+  const info=[...(p.kind==='income'?[p.incomeSource || financeIncomeSource(p)]:[]),'預計 '+(p.date||p.month)+' · '+(p.amount===null?'金額待定':money(p.amount)),
     actual===null?(p.kind==='income'?'待入帳':'待付款'):'實際 '+money(actual)+(p.amount===null?'':' · 差額 '+money(actual-p.amount))];
   if (p.priorActual!==undefined) info.push('去年實領 '+money(p.priorActual));
   if (allocated) info.push('規劃分配 '+money(allocated)+' · 完成 '+money(completed)+(allocated>(actual??p.amount??Infinity)?' · 超出 '+money(allocated-(actual??p.amount)):''));
@@ -490,7 +529,7 @@ function renderFinance() {
   const yearIncome=totalOf(yearEntries.filter(e=>e.type==='income'),e=>e.amt)+totalOf(bigitems.filter(b=>b.type==='income'&&b.date.startsWith(String(cY))),b=>b.amt);
   const loansPaid=totalOf(finance.movements.filter(m=>m.kind==='loan'&&m.date.startsWith(String(cY))),m=>m.amount);
   const yearExpenses=Array.from({length:12},(_,m)=>Object.values(getCatTotals(cY,m)).reduce((a,b)=>a+b,0)).reduce((a,b)=>a+b,0)+totalOf(bigitems.filter(b=>b.type==='expense'&&b.date.startsWith(String(cY))),b=>b.amt)+loansPaid;
-  root.innerHTML='<h2>'+cY+' 年度計畫</h2>'+financeAction('openPlan()','新增年度收支')+financeAction('openRule()','新增固定收支')+
+  root.innerHTML='<h2>'+cY+' 年度計畫</h2>'+financeYearChooser()+financeAction('openPlan()','新增年度收支')+financeAction('openRule()','新增固定收支')+
     financeAction('startFinanceYear()','準備下一年')+(draft.length?financeAction('confirmFinanceYear()','確認年度草稿'):'')+
     financeRow('年度預估','收入 '+money(plannedIncome)+' · 支出 '+money(plannedExpenses)+' · 差額 '+money(plannedIncome-plannedExpenses))+
     financeRow('年度實際','收入 '+money(yearIncome)+' · 支出及還款 '+money(yearExpenses)+' · 差額 '+money(yearIncome-yearExpenses))+
@@ -506,7 +545,7 @@ function renderFinance() {
       financeAction("openMovement('"+m.kind+"','','"+m.id+"')",'編輯'))).join('')+
     monthEntries.filter(e=>!e.movement).map(e=>financeRow(e.name||e.cat,'原有紀錄 · '+money(e.amt))).join('')+
     '<h2>資產與負債</h2>'+financeAction('openAcct(null)','新增帳戶／存錢罐')+financeAction('openLoan()','新增貸款')+financeAction('openValuation()','記錄持股估值')+
-    accts.map(a=>financeRow(a.name,money(a.bal))).join('')+
+    accts.map(a=>financeRow(a.name,money(a.bal)+(a.archived?' · 已停用':''),financeAction('openAcct('+Number(a.id)+')','編輯帳戶'))).join('')+
     ['大人','哲綸','哲聿'].map(member=>financeRow(member+'持股',money(totalOf(stocks.filter(s=>member==='大人'?!['哲綸','哲聿'].includes(s.member):s.member===member),s=>s.curVal)))).join('')+
     finance.loans.map(l=>{const check=loanAt(l.id,todayTW());return financeRow(l.name,check?money(check.balance)+' · '+check.date+' 核對':'尚未核對',financeAction("openLoan('"+l.id+"')",'核對餘額'));}).join('')+
     '<h2>月底比較</h2><div id="finance-history"><label>起始月<input aria-label="起始月" type="month" onchange="renderHistory()"></label><label>比較月<input aria-label="比較月" type="month" onchange="renderHistory()"></label></div><div id="finance-compare"></div>';

@@ -240,6 +240,7 @@ body:has(.modal-overlay.show){overflow:hidden;}
 #finance-dialog h2,#finance-content h2{font-size:1.1rem;margin:16px 0 8px}
 #finance-dialog label,#finance-history label{display:block;margin:8px 0}
 #finance-dialog input:not([type=checkbox]),#finance-dialog select,#finance-history input{display:block;width:100%;min-height:38px;padding:6px;border:1px solid #e9d3dc;border-radius:8px;background:white;color:inherit;font:inherit}
+.finance-save{position:sticky;bottom:-20px;background:#fff;padding:6px 0 10px}
 #finance-dialog fieldset{border:1px solid #e9d3dc;border-radius:10px;margin:8px 0;padding:8px}
 .finance-row{padding:10px 12px;margin:8px 0;background:white;border:1px solid #f1dfe7;border-radius:10px;overflow-wrap:anywhere}
 .finance-row div{font-size:.86rem;margin:4px 0}
@@ -395,7 +396,7 @@ body:has(.modal-overlay.show){overflow:hidden;}
   <div class="modal-ttl" id="m-acct-t">新增帳戶</div>
   <div class="field"><label>帳戶名稱</label><input id="a-name" placeholder="例：台銀"/></div>
   <div class="field"><label>目前餘額 (NT$)</label><input id="a-bal" type="number" placeholder="0"/></div>
-  <div class="mbtns"><button class="btn-cancel" onclick="closeM('m-acct')">取消</button><button id="a-del" class="btn-del" onclick="delAcct()" style="display:none">刪除</button><button class="btn-save" onclick="saveAcct()">儲存</button></div>
+  <div class="mbtns"><button class="btn-cancel" onclick="closeM('m-acct')">取消</button><button id="a-toggle" class="btn-cancel" onclick="toggleFinanceAccount()" hidden>停用</button><button id="a-del" class="btn-del" onclick="delAcct()" style="display:none">刪除</button><button class="btn-save" onclick="saveAcct()">儲存</button></div>
 </div></div>
 
 <div id="m-entry" class="modal-overlay"><div class="modal-box">
@@ -923,7 +924,7 @@ function renderCash(){
   const tot=accts.reduce((a,x)=>a+x.bal,0);
   document.getElementById('tc-val').textContent=fmt(tot);
   document.getElementById('h-cash').textContent=fmt(tot);
-  document.getElementById('acct-grid').innerHTML=accts.map(a=>`<div class="acct-card" onclick="openAcct(${a.id})"><div class="acct-name"><i class="ti ti-building-bank" style="font-size:13px;vertical-align:-1px;margin-right:4px;" aria-hidden="true"></i>${a.name}</div><div class="acct-bal">${fmt(a.bal)}</div></div>`).join('');
+  document.getElementById('acct-grid').innerHTML=accts.map(a=>`<div class="acct-card" onclick="openAcct(${a.id})"><div class="acct-name"><i class="ti ti-building-bank" style="font-size:13px;vertical-align:-1px;margin-right:4px;" aria-hidden="true"></i>${safe(a.name)}${a.archived?'（已停用）':''}</div><div class="acct-bal">${fmt(a.bal)}</div></div>`).join('');
 }
 
 function ccRestAmount(cc){
@@ -1105,9 +1106,42 @@ function addCat(){openInlinePrompt('新增支出類別','例：旅遊',function(
 
 function renderAll(){renderHome();showFinanceHome();if(curPg==='finance')renderFinance();if(curPg==='cash')renderCash();if(curPg==='flow')renderFlow();if(curPg==='wealth')renderWealth();if(curPg==='annual')renderAnnual();if(curPg==='bset')renderBset();if(curPg==='bigitems')renderBigitems();}
 
-function openAcct(id){eAId=id;if(id){const a=accts.find(x=>x.id===id);if(a){document.getElementById('a-name').value=a.name;document.getElementById('a-bal').value=a.bal;document.getElementById('m-acct-t').textContent='編輯帳戶';document.getElementById('a-del').style.display='block';}}else{document.getElementById('a-name').value='';document.getElementById('a-bal').value='';document.getElementById('m-acct-t').textContent='新增帳戶';document.getElementById('a-del').style.display='none';}document.getElementById('m-acct').classList.add('show');}
+function openAcct(id){
+  eAId=id;
+  const a=accts.find(x=>x.id===id);
+  document.getElementById('a-name').value=a?.name||'';
+  document.getElementById('a-bal').value=a?.bal??'';
+  document.getElementById('a-bal').readOnly=!!finance.opening;
+  document.getElementById('m-acct-t').textContent=a?'編輯帳戶':'新增帳戶';
+  document.getElementById('a-del').style.display=a?'block':'none';
+  const toggle=document.getElementById('a-toggle');
+  toggle.hidden=!a;
+  toggle.textContent=a?.archived?'重新啟用':'停用';
+  document.getElementById('m-acct').classList.add('show');
+}
+function toggleFinanceAccount(){
+  const a=accts.find(x=>x.id===eAId);
+  if(!a)return;
+  a.archived=!a.archived;
+  pa();closeM('m-acct');renderAll();showToast(a.archived?'已停用帳戶':'已重新啟用帳戶');
+}
 function saveAcct(){const name=document.getElementById('a-name').value.trim(),bal=parseFloat(document.getElementById('a-bal').value)||0;if(!name){showToast('請填寫名稱','w');return;}if(finance.opening && bal!==(accts.find(a=>a.id===eAId)?.bal||0)){showToast('請透過收入或轉帳更新帳戶餘額','w');return;}if(eAId){const a=accts.find(x=>x.id===eAId);if(a){a.name=name;a.bal=bal;}}else accts.push({id:nid++,name,bal});pa();closeM('m-acct');renderAll();showToast(eAId?'已更新':'已新增');eAId=null;}
-function delAcct(){if(finance.opening && (Object.hasOwn(finance.opening.accounts,eAId)||finance.movements.some(m=>String(m.from)===String(eAId)||String(m.to)===String(eAId)))){showToast('此帳戶已有歷史紀錄','w');return;}if(eAId){accts=accts.filter(x=>x.id!==eAId);pa();closeM('m-acct');renderCash();showToast('已刪除');eAId=null;}}
+function delAcct(){
+  const a=accts.find(x=>x.id===eAId);
+  if(!a)return;
+  const id=String(a.id);
+  const referenced=finance.movements.some(m=>m.from===id||m.to===id)
+    || finance.rules.some(r=>String(r.account)===id)
+    || finance.plans.some(p=>String(p.account)===id||p.allocations.some(item=>String(item.to)===id))
+    || entries.some(e=>e.acct===a.name) || autoIncome.some(e=>e.acct===a.name)
+    || savings.some(item=>item.where===a.name);
+  if(a.bal || finance.opening?.accounts[a.id] || referenced){
+    showToast('此帳戶有餘額、計畫或歷史紀錄，可以改用停用','w');return;
+  }
+  accts=accts.filter(x=>x.id!==a.id);
+  if(finance.opening) delete finance.opening.accounts[a.id];
+  financeSave();closeM('m-acct');renderAll();showToast('已刪除');eAId=null;
+}
 
 function catOptionsHTML(selected){
   return cats.map(c=>`<option${c===selected?' selected':''}>${c}</option>`).join('')+`<option value="__newcat__">+ 新增類別...</option>`;
