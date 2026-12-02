@@ -140,7 +140,19 @@ const incomeSourceField = current => select('incomeSource','收入來源',[...ne
 function showIncomeSource(selectName) {
   const form=document.querySelector('#finance-dialog form');
   const kind=form.elements[selectName], source=form.elements.incomeSource;
-  const update=()=>{source.closest('label').hidden=!!kind && kind.value!=='income';source.required=!source.closest('label').hidden;};
+  const update=()=>{
+    const isIncome=!kind || kind.value==='income';
+    const label=source.closest('label');
+    label.hidden=!isIncome;
+    label.style.display=isIncome?'':'none';
+    source.disabled=!isIncome;
+    source.required=isIncome;
+    const auto=form.elements.auto;
+    if(auto){
+      auto.closest('label').style.display=isIncome?'':'none';
+      auto.disabled=!isIncome;
+    }
+  };
   kind?.addEventListener('change',update);
   update();
 }
@@ -154,14 +166,33 @@ function financeForm(title, markup, save) {
   const dialog = document.getElementById('finance-dialog');
   dialog.querySelector('h2').textContent = title;
   const form = dialog.querySelector('form');
-  form.innerHTML = markup + '<footer class="finance-save"><div role="alert" class="finance-error"></div><button class="btn-add" type="submit">儲存</button></footer>';
-  form.onsubmit = event => {
-    event.preventDefault();
+  form.innerHTML = markup + '<footer class="finance-save"><div role="alert" class="finance-error"></div><button class="btn-add" type="button" data-save>儲存</button></footer>';
+  const saveForm = () => {
+    const error=form.querySelector('[role=alert]');
+    error.textContent='';
+    if (!form.reportValidity()) {
+      const invalid=form.querySelector(':invalid');
+      const label=invalid?.closest('label');
+      error.textContent=label?'請檢查「'+label.firstChild.textContent+'」：'+invalid.validationMessage:'請確認必填欄位';
+      return;
+    }
     try {
       save(Object.fromEntries(new FormData(form)));
-      dialog.close();
-      refreshFinance();
-    } catch (err) { form.querySelector('[role=alert]').textContent = err.message; }
+    } catch (err) {
+      error.textContent = err.message || '儲存失敗，請檢查欄位後再試';
+      return;
+    }
+    dialog.close();
+    refreshFinance();
+    showToast('已儲存');
+  };
+  form.querySelector('[data-save]').onclick=saveForm;
+  form.onsubmit=event=>{event.preventDefault();saveForm();};
+  form.onkeydown=event=>{
+    if (event.key==='Enter' && !event.isComposing && event.target.matches('input:not([type=checkbox])')) {
+      event.preventDefault();
+      saveForm();
+    }
   };
   dialog.showModal();
 }
@@ -186,14 +217,14 @@ function openFinanceSetup() {
   });
 }
 
-function openRule(key='',legacy=null) {
+function openRule(key='',legacy=null,initialKind='income') {
   const month = monthKey();
   const old = finance.rules.filter(r=>r.key===key).sort((a,b)=>a.month.localeCompare(b.month)).at(-1) || (legacy && {...legacy,amount:legacy.amt,account:accts.find(a=>a.name===legacy.acct)?.id,kind:'income',auto:true,day:legacy.name.includes('蕭小姐')?10:''});
   const today = todayTW();
   const date = new Date(+today.slice(0,4),+today.slice(5,7),1);
   const next = date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0');
   financeForm('固定收支設定',field('name','名稱','text',old?.name,'required')+
-    select('kind','類型',[['income','固定收入'],['expense','固定支出'],['loan','貸款月付']],old?.kind || 'income')+incomeSourceField(old?.incomeSource||(old?financeIncomeSource(old):''))+
+    select('kind','類型',[['income','固定收入'],['expense','固定支出'],['loan','貸款月付']],old?.kind || initialKind)+incomeSourceField(old?.incomeSource||(old?financeIncomeSource(old):''))+
     field('month','生效月份','month',old?next:month,'required')+field('amount','金額（0 元起停止）','number',old?.amount,'required min="0"')+
     field('day','每月幾日','number',old?.day,'required min="1" max="31"')+select('account','入帳／付款帳戶',accountOptions(),old?.account)+
     '<label><input name="auto" type="checkbox" '+(old?.auto?'checked':'')+'>收入到設定日自動入帳</label>', f=>{
@@ -201,17 +232,31 @@ function openRule(key='',legacy=null) {
       if (finance.rules.some(r=>r.key===id && r.month===f.month && finance.movements.some(m=>m.plan===id+':'+f.month))) {
         throw Error('這個月已有實際入帳，請指定下一個生效月');
       }
+      const target=account(f.account);
       finance.rules = finance.rules.filter(r=>r.key!==id || r.month!==f.month);
-      finance.rules.push({...f,key:id,amount:Number(f.amount),day:Number(f.day),auto:f.kind==='income' && !!f.auto,account:account(f.account)});
+      finance.rules.push({...f,key:id,amount:Number(f.amount),day:Number(f.day),auto:f.kind==='income' && !!f.auto,account:target});
       financeSave();
     });
   showIncomeSource('kind');
+  const dialog=document.getElementById('finance-dialog');
+  const form=dialog.querySelector('form');
+  const kind=form.elements.kind;
+  const update=()=>{
+    const income=kind.value==='income';
+    const loan=kind.value==='loan';
+    dialog.querySelector('h2').textContent=income?'固定收入設定':loan?'貸款月付設定':'固定支出設定';
+    form.elements.name.placeholder=income?'例如：蕭小姐薪資、育兒津貼':loan?'例如：信用貸款':'例如：房租、網路費';
+    form.elements.day.closest('label').firstChild.textContent=income?'每月入帳日':'每月付款日';
+    form.elements.account.closest('label').firstChild.textContent=income?'入帳帳戶':'付款帳戶';
+  };
+  kind.addEventListener('change',update);
+  update();
 }
 
 function openPlan(id='') {
   const old = finance.plans.find(p=>p.id===id);
   if (old && finance.movements.some(m=>m.plan===id)) return old.kind==='income'?openAllocation(id):undefined;
-  financeForm('年度收支項目',field('name','名稱','text',old?.name,'required')+
+  financeForm('年度預計大額收支項目',field('name','名稱','text',old?.name,'required')+
     select('kind','類型',[['income','收入'],['expense','支出']],old?.kind || 'income')+incomeSourceField(old?.incomeSource||(old?financeIncomeSource(old):''))+
     field('month','預計月份','month',old?.month || monthKey(),'required')+field('date','已知到期日','date',old?.date)+
     field('amount','預估金額','number',old?.amount,'min="0"')+select('account','預計帳戶（可稍後選）',accountOptions(old?.account),old?.account)+field('newAccount','或新增帳戶／存錢罐')+
@@ -529,7 +574,8 @@ function renderFinance() {
   const yearIncome=totalOf(yearEntries.filter(e=>e.type==='income'),e=>e.amt)+totalOf(bigitems.filter(b=>b.type==='income'&&b.date.startsWith(String(cY))),b=>b.amt);
   const loansPaid=totalOf(finance.movements.filter(m=>m.kind==='loan'&&m.date.startsWith(String(cY))),m=>m.amount);
   const yearExpenses=Array.from({length:12},(_,m)=>Object.values(getCatTotals(cY,m)).reduce((a,b)=>a+b,0)).reduce((a,b)=>a+b,0)+totalOf(bigitems.filter(b=>b.type==='expense'&&b.date.startsWith(String(cY))),b=>b.amt)+loansPaid;
-  root.innerHTML='<h2>'+cY+' 年度計畫</h2>'+financeYearChooser()+financeAction('openPlan()','新增年度收支')+financeAction('openRule()','新增固定收支')+
+  root.innerHTML='<h2>'+cY+' 年度計畫</h2>'+financeYearChooser()+financeAction('openPlan()','新增年度預計大額收支項目')+financeAction("openRule('' ,null,'income')",'新增固定收入')+
+    financeAction("openRule('' ,null,'expense')",'新增固定支出')+
     financeAction('startFinanceYear()','準備下一年')+(draft.length?financeAction('confirmFinanceYear()','確認年度草稿'):'')+
     financeRow('年度預估','收入 '+money(plannedIncome)+' · 支出 '+money(plannedExpenses)+' · 差額 '+money(plannedIncome-plannedExpenses))+
     financeRow('年度實際','收入 '+money(yearIncome)+' · 支出及還款 '+money(yearExpenses)+' · 差額 '+money(yearIncome-yearExpenses))+
