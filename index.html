@@ -234,7 +234,20 @@ body:has(.modal-overlay.show){overflow:hidden;}
   .quick-btn:hover,.mini-card:hover,.acct-card:hover,.sc-btn:hover,.iedit:hover{filter:brightness(.98);border-color:var(--rose);}
 }
 </style>
-</head>
+<style>
+#finance-dialog{width:min(92vw,480px);max-height:85vh;border:1px solid var(--rose);border-radius:18px;padding:20px;color:var(--text);background:#fff}
+#finance-dialog::backdrop{background:#27152166}
+#finance-dialog h2,#finance-content h2{font-size:1.1rem;margin:16px 0 8px}
+#finance-dialog label,#finance-history label{display:block;margin:8px 0}
+#finance-dialog input:not([type=checkbox]),#finance-dialog select,#finance-history input{display:block;width:100%;min-height:38px;padding:6px;border:1px solid #e9d3dc;border-radius:8px;background:white;color:inherit;font:inherit}
+.finance-save{position:sticky;bottom:-20px;background:#fff;padding:6px 0 10px}
+#finance-dialog fieldset{border:1px solid #e9d3dc;border-radius:10px;margin:8px 0;padding:8px}
+.finance-row{padding:10px 12px;margin:8px 0;background:white;border:1px solid #f1dfe7;border-radius:10px;overflow-wrap:anywhere}
+.finance-row div{font-size:.86rem;margin:4px 0}
+.finance-row .btn-add,#finance-content .btn-add{margin:3px}
+.finance-error{color:#9a174b;margin:8px 0}
+#finance-home{padding:0 14px}
+</style></head>
 <body>
 <div class="app">
 <div class="topbar">
@@ -263,8 +276,9 @@ body:has(.modal-overlay.show){overflow:hidden;}
     <button class="quick-btn" onclick="openEntry(null,'income')"><i class="ti ti-plus" aria-hidden="true"></i>收入</button>
     <button class="quick-btn" onclick="openEntry(null,'expense')"><i class="ti ti-plus" aria-hidden="true"></i>支出</button>
     <button class="quick-btn" onclick="openCC(null)"><i class="ti ti-plus" aria-hidden="true"></i>信用卡帳單</button>
-    <button class="quick-btn" onclick="openWealthMove(null)"><i class="ti ti-plus" aria-hidden="true"></i>理財儲蓄</button>
+    <button class="quick-btn" onclick="go('finance')"><i class="ti ti-calendar" aria-hidden="true"></i>財務計畫</button>
   </div>
+  <div id="finance-home"></div>
   <div class="month-sum-strip" id="home-month-strip"></div>
   <div class="grid3">
     <div class="mini-card mint sm" onclick="go('wealth')"><div class="mc-icon"><i class="ti ti-pig-money" aria-hidden="true"></i></div><div class="mc-label">理財儲蓄總額</div><div class="mc-val" id="h-sav">查看</div></div>
@@ -277,6 +291,11 @@ body:has(.modal-overlay.show){overflow:hidden;}
   </div>
 </div>
 
+<div id="pg-finance" class="pg">
+<button class="back-btn" onclick="goHome()">‹ 返回</button>
+<div id="finance-content"></div>
+</div>
+<dialog id="finance-dialog"><button class="back-btn" onclick="this.closest('dialog').close()">‹ 返回</button><h2></h2><form></form></dialog>
 <div id="pg-cash" class="pg">
   <button class="back-btn" onclick="goHome()">‹ 返回</button>
   <div class="hero-strip" style="margin:0 0 14px;">
@@ -377,7 +396,7 @@ body:has(.modal-overlay.show){overflow:hidden;}
   <div class="modal-ttl" id="m-acct-t">新增帳戶</div>
   <div class="field"><label>帳戶名稱</label><input id="a-name" placeholder="例：台銀"/></div>
   <div class="field"><label>目前餘額 (NT$)</label><input id="a-bal" type="number" placeholder="0"/></div>
-  <div class="mbtns"><button class="btn-cancel" onclick="closeM('m-acct')">取消</button><button id="a-del" class="btn-del" onclick="delAcct()" style="display:none">刪除</button><button class="btn-save" onclick="saveAcct()">儲存</button></div>
+  <div class="mbtns"><button class="btn-cancel" onclick="closeM('m-acct')">取消</button><button id="a-toggle" class="btn-cancel" onclick="toggleFinanceAccount()" hidden>停用</button><button id="a-del" class="btn-del" onclick="delAcct()" style="display:none">刪除</button><button class="btn-save" onclick="saveAcct()">儲存</button></div>
 </div></div>
 
 <div id="m-entry" class="modal-overlay"><div class="modal-box">
@@ -833,18 +852,10 @@ function closeM(id){document.getElementById(id).classList.remove('show');}
 function showToast(msg,t){const el=document.getElementById('toast');el.textContent=msg;el.style.display='block';el.style.borderColor=t==='w'?'var(--rose)':'var(--mint-d)';el.style.color=t==='w'?'var(--rose-d)':'var(--mint-d)';setTimeout(()=>{el.style.display='none';},2400);}
 function showEnc(){const e=document.getElementById('enc');e.textContent=ENC[Math.floor(Math.random()*ENC.length)];e.style.display='block';setTimeout(()=>{e.style.display='none';},3000);}
 
-function ensureAutoIncome(y,m){
-  const has=entries.some(e=>e.year===y&&e.month===m&&e.type==='income'&&e._auto);
-  if(!has&&autoIncome.length){
-    autoIncome.forEach(ai=>{entries.push({id:nid++,year:y,month:m,type:'income',source:incomeSourceOf(ai),name:ai.name,amt:ai.amt,acct:ai.acct,note:ai.note||'',_auto:true});});
-    pa();
-  }
-}
-
 function rememberView(){sv('hbv4_lastview',{year:cY,month:cM});}
-function chM(d){let m=cM+d;if(m<0){m=11;cY--;}else if(m>11){m=0;cY++;}cM=m;rememberView();document.getElementById('mlabel').textContent=MN[cM];document.getElementById('yr-label').textContent=cY;document.getElementById('h-yr').textContent=cY;ensureAutoIncome(cY,cM);renderAll();}
+function chM(d){let m=cM+d;if(m<0){m=11;cY--;}else if(m>11){m=0;cY++;}cM=m;rememberView();document.getElementById('mlabel').textContent=MN[cM];document.getElementById('yr-label').textContent=cY;document.getElementById('h-yr').textContent=cY;renderAll();}
 let curPg='home';
-function go(p){curPg=p;document.querySelectorAll('.pg,.home-pg').forEach(el=>el.classList.remove('active'));document.getElementById('pg-'+p).classList.add('active');const T={home:'家庭帳本',cash:'現金帳戶',flow:'本月收支',wealth:'理財儲蓄',annual:'年度總結',bset:'預算設定',bigitems:'年度重大收支'};document.getElementById('page-title').textContent=T[p]||'家庭帳本';document.getElementById('mnav').style.display=(p==='home'||p==='flow'||p==='wealth')?'flex':'none';renderAll();window.scrollTo(0,0);}
+function go(p){curPg=p;document.querySelectorAll('.pg,.home-pg').forEach(el=>el.classList.remove('active'));document.getElementById('pg-'+p).classList.add('active');const T={home:'家庭帳本',cash:'現金帳戶',flow:'本月收支',wealth:'理財儲蓄',annual:'年度總結',bset:'預算設定',bigitems:'年度重大收支',finance:'財務計畫'};document.getElementById('page-title').textContent=T[p]||'家庭帳本';document.getElementById('mnav').style.display=(p==='home'||p==='flow'||p==='wealth')?'flex':'none';renderAll();window.scrollTo(0,0);}
 function goHome(){go('home');}
 
 function getCatTotals(year,month){
@@ -913,7 +924,7 @@ function renderCash(){
   const tot=accts.reduce((a,x)=>a+x.bal,0);
   document.getElementById('tc-val').textContent=fmt(tot);
   document.getElementById('h-cash').textContent=fmt(tot);
-  document.getElementById('acct-grid').innerHTML=accts.map(a=>`<div class="acct-card" onclick="openAcct(${a.id})"><div class="acct-name"><i class="ti ti-building-bank" style="font-size:13px;vertical-align:-1px;margin-right:4px;" aria-hidden="true"></i>${a.name}</div><div class="acct-bal">${fmt(a.bal)}</div></div>`).join('');
+  document.getElementById('acct-grid').innerHTML=accts.map(a=>`<div class="acct-card" onclick="openAcct(${a.id})"><div class="acct-name"><i class="ti ti-building-bank" style="font-size:13px;vertical-align:-1px;margin-right:4px;" aria-hidden="true"></i>${safe(a.name)}${a.archived?'（已停用）':''}</div><div class="acct-bal">${fmt(a.bal)}</div></div>`).join('');
 }
 
 function ccRestAmount(cc){
@@ -923,7 +934,7 @@ function ccRestAmount(cc){
 function ccCarryover(cc){return Math.max(0,Number(cc.carryover)||0);}
 function ccDue(cc){return Math.max(0,(Number(cc.total)||0)+ccCarryover(cc));}
 function ccPayments(cc){
-  if(Array.isArray(cc.payments))return cc.payments.filter(p=>(Number(p.amt)||0)>0).map(p=>({date:p.date||'',amt:Math.max(0,Number(p.amt)||0)}));
+  if(Array.isArray(cc.payments))return cc.payments.filter(p=>(Number(p.amt)||0)>0).map(p=>({...p,date:p.date||'',amt:Math.max(0,Number(p.amt)||0)}));
   if(cc.paymentTracked===true){const amt=Math.max(0,Number(cc.paidAmount)||0);return amt>0?[{date:cc.paidDate||'',amt}]:[];}
   return ccDue(cc)>0?[{date:cc.paidDate||'',amt:ccDue(cc)}]:[];
 }
@@ -936,7 +947,7 @@ function loadCCProfileFields(name){const p=ccProfile(name);document.getElementBy
 function handleCCNameChange(){const name=document.getElementById('cc-name').value;loadCCProfileFields(name);fillCCCarryover();}
 
 function renderFlow(){
-  ensureAutoIncome(cY,cM);
+
   recalculateTrackedCCCarryovers();
   const inc=entries.filter(e=>e.year===cY&&e.month===cM&&e.type==='income');
   const prefix=cY+'-'+String(cM+1).padStart(2,'0')+'-';
@@ -1093,11 +1104,44 @@ function deleteCat(i){
 function saveBudgets(){cats.forEach((k,i)=>{const el=document.getElementById('bg-'+i);if(el)budgets[k]=parseFloat(el.value)||0;});recordBudgetChange();pa();renderBudgetBalance();showToast('已儲存，從 '+cY+'年'+MN[cM]+' 起套用新預算，之前月份不受影響');}
 function addCat(){openInlinePrompt('新增支出類別','例：旅遊',function(val){if(!val||!val.trim())return;const t=val.trim();if(cats.includes(t)){showToast('類別已存在','w');return;}cats.push(t);budgets[t]=0;pa();renderBset();showToast('已新增');});}
 
-function renderAll(){renderHome();if(curPg==='cash')renderCash();if(curPg==='flow')renderFlow();if(curPg==='wealth')renderWealth();if(curPg==='annual')renderAnnual();if(curPg==='bset')renderBset();if(curPg==='bigitems')renderBigitems();}
+function renderAll(){renderHome();showFinanceHome();if(curPg==='finance')renderFinance();if(curPg==='cash')renderCash();if(curPg==='flow')renderFlow();if(curPg==='wealth')renderWealth();if(curPg==='annual')renderAnnual();if(curPg==='bset')renderBset();if(curPg==='bigitems')renderBigitems();}
 
-function openAcct(id){eAId=id;if(id){const a=accts.find(x=>x.id===id);if(a){document.getElementById('a-name').value=a.name;document.getElementById('a-bal').value=a.bal;document.getElementById('m-acct-t').textContent='編輯帳戶';document.getElementById('a-del').style.display='block';}}else{document.getElementById('a-name').value='';document.getElementById('a-bal').value='';document.getElementById('m-acct-t').textContent='新增帳戶';document.getElementById('a-del').style.display='none';}document.getElementById('m-acct').classList.add('show');}
-function saveAcct(){const name=document.getElementById('a-name').value.trim(),bal=parseFloat(document.getElementById('a-bal').value)||0;if(!name){showToast('請填寫名稱','w');return;}if(eAId){const a=accts.find(x=>x.id===eAId);if(a){a.name=name;a.bal=bal;}}else accts.push({id:nid++,name,bal});pa();closeM('m-acct');renderCash();showToast(eAId?'已更新':'已新增');eAId=null;}
-function delAcct(){if(eAId){accts=accts.filter(x=>x.id!==eAId);pa();closeM('m-acct');renderCash();showToast('已刪除');eAId=null;}}
+function openAcct(id){
+  eAId=id;
+  const a=accts.find(x=>x.id===id);
+  document.getElementById('a-name').value=a?.name||'';
+  document.getElementById('a-bal').value=a?.bal??'';
+  document.getElementById('a-bal').readOnly=!!finance.opening;
+  document.getElementById('m-acct-t').textContent=a?'編輯帳戶':'新增帳戶';
+  document.getElementById('a-del').style.display=a?'block':'none';
+  const toggle=document.getElementById('a-toggle');
+  toggle.hidden=!a;
+  toggle.textContent=a?.archived?'重新啟用':'停用';
+  document.getElementById('m-acct').classList.add('show');
+}
+function toggleFinanceAccount(){
+  const a=accts.find(x=>x.id===eAId);
+  if(!a)return;
+  a.archived=!a.archived;
+  pa();closeM('m-acct');renderAll();showToast(a.archived?'已停用帳戶':'已重新啟用帳戶');
+}
+function saveAcct(){const name=document.getElementById('a-name').value.trim(),bal=parseFloat(document.getElementById('a-bal').value)||0;if(!name){showToast('請填寫名稱','w');return;}if(finance.opening && bal!==(accts.find(a=>a.id===eAId)?.bal||0)){showToast('請透過收入或轉帳更新帳戶餘額','w');return;}if(eAId){const a=accts.find(x=>x.id===eAId);if(a){a.name=name;a.bal=bal;}}else accts.push({id:nid++,name,bal});pa();closeM('m-acct');renderAll();showToast(eAId?'已更新':'已新增');eAId=null;}
+function delAcct(){
+  const a=accts.find(x=>x.id===eAId);
+  if(!a)return;
+  const id=String(a.id);
+  const referenced=finance.movements.some(m=>m.from===id||m.to===id)
+    || finance.rules.some(r=>String(r.account)===id)
+    || finance.plans.some(p=>String(p.account)===id||p.allocations.some(item=>String(item.to)===id))
+    || entries.some(e=>e.acct===a.name) || autoIncome.some(e=>e.acct===a.name)
+    || savings.some(item=>item.where===a.name);
+  if(a.bal || finance.opening?.accounts[a.id] || referenced){
+    showToast('此帳戶有餘額、計畫或歷史紀錄，可以改用停用','w');return;
+  }
+  accts=accts.filter(x=>x.id!==a.id);
+  if(finance.opening) delete finance.opening.accounts[a.id];
+  financeSave();closeM('m-acct');renderAll();showToast('已刪除');eAId=null;
+}
 
 function catOptionsHTML(selected){
   return cats.map(c=>`<option${c===selected?' selected':''}>${c}</option>`).join('')+`<option value="__newcat__">+ 新增類別...</option>`;
@@ -1115,7 +1159,7 @@ function handleCatSelectChange(sel){
     });
   }
 }
-function openEntry(id,type){eEId=id;document.getElementById('e-cat').innerHTML=catOptionsHTML();document.getElementById('e-cat').onchange=function(){handleCatSelectChange(this);};const po=payOptionsHTML();document.getElementById('e-pay').innerHTML=po;document.getElementById('i-pay').innerHTML=po;document.getElementById('e-pay').onchange=function(){handlePaySelectChange(this);};document.getElementById('i-pay').onchange=function(){handlePaySelectChange(this);};if(type==='income'){const e=id?entries.find(x=>x.id===id):null;refreshIncomeSourceOptions(e?incomeSourceOf(e):incomeSources[0]);if(e){document.getElementById('i-amt').value=e.amt;document.getElementById('i-pay').value=e.acct;document.getElementById('i-note').value=e.note||'';document.getElementById('m-income-t').textContent='編輯收入';document.getElementById('i-del').style.display='block';}else{document.getElementById('i-amt').value='';document.getElementById('i-note').value='';document.getElementById('m-income-t').textContent='新增收入';document.getElementById('i-del').style.display='none';}document.getElementById('m-income').classList.add('show');}else{if(id){const e=entries.find(x=>x.id===id);if(e){document.getElementById('e-cat').value=e.cat;document.getElementById('e-amt').value=e.amt;document.getElementById('e-pay').value=e.acct;document.getElementById('e-note').value=e.note||'';document.getElementById('m-entry-t').textContent='編輯支出';document.getElementById('e-del').style.display='block';}}else{document.getElementById('e-amt').value='';document.getElementById('e-note').value='';document.getElementById('m-entry-t').textContent='新增支出';document.getElementById('e-del').style.display='none';}document.getElementById('m-entry').classList.add('show');}}
+function openEntry(id,type){const linked=entries.find(e=>e.id===id&&e.movement);if(linked)return openMovement(type,'',linked.movement);if(!id)return openMovement(type);eEId=id;document.getElementById('e-cat').innerHTML=catOptionsHTML();document.getElementById('e-cat').onchange=function(){handleCatSelectChange(this);};const po=payOptionsHTML();document.getElementById('e-pay').innerHTML=po;document.getElementById('i-pay').innerHTML=po;document.getElementById('e-pay').onchange=function(){handlePaySelectChange(this);};document.getElementById('i-pay').onchange=function(){handlePaySelectChange(this);};if(type==='income'){const e=id?entries.find(x=>x.id===id):null;refreshIncomeSourceOptions(e?incomeSourceOf(e):incomeSources[0]);if(e){document.getElementById('i-amt').value=e.amt;document.getElementById('i-pay').value=e.acct;document.getElementById('i-note').value=e.note||'';document.getElementById('m-income-t').textContent='編輯收入';document.getElementById('i-del').style.display='block';}else{document.getElementById('i-amt').value='';document.getElementById('i-note').value='';document.getElementById('m-income-t').textContent='新增收入';document.getElementById('i-del').style.display='none';}document.getElementById('m-income').classList.add('show');}else{if(id){const e=entries.find(x=>x.id===id);if(e){document.getElementById('e-cat').value=e.cat;document.getElementById('e-amt').value=e.amt;document.getElementById('e-pay').value=e.acct;document.getElementById('e-note').value=e.note||'';document.getElementById('m-entry-t').textContent='編輯支出';document.getElementById('e-del').style.display='block';}}else{document.getElementById('e-amt').value='';document.getElementById('e-note').value='';document.getElementById('m-entry-t').textContent='新增支出';document.getElementById('e-del').style.display='none';}document.getElementById('m-entry').classList.add('show');}}
 function saveEntry(){const cat=document.getElementById('e-cat').value,amt=parseFloat(document.getElementById('e-amt').value)||0,acct=document.getElementById('e-pay').value,note=document.getElementById('e-note').value.trim();if(!amt){showToast('請填寫金額','w');return;}if(eEId){const e=entries.find(x=>x.id===eEId);if(e){e.cat=cat;e.amt=amt;e.acct=acct;e.note=note;}}else entries.push({id:nid++,year:cY,month:cM,type:'expense',cat,amt,acct,note});pa();closeM('m-entry');renderFlow();renderHome();const sp=entries.filter(e=>e.year===cY&&e.month===cM&&e.type==='expense'&&e.cat===cat).reduce((a,e)=>a+e.amt,0);if(budgets[cat]&&sp>budgets[cat])showToast(cat+' 超支了！','w');else showToast(eEId?'已更新':'已新增');eEId=null;}
 function delEntry(){if(eEId){entries=entries.filter(e=>e.id!==eEId);pa();closeM('m-entry');renderFlow();renderHome();showToast('已刪除');eEId=null;}}
 function saveIncome(){const source=document.getElementById('i-source').value,amt=parseFloat(document.getElementById('i-amt').value)||0,acct=document.getElementById('i-pay').value,note=document.getElementById('i-note').value.trim();if(!source||!amt){showToast('請選擇收入來源並填寫金額','w');return;}if(eEId){const e=entries.find(x=>x.id===eEId);if(e){e.source=source;e.name=source;e.amt=amt;e.acct=acct;e.note=note;}}else entries.push({id:nid++,year:cY,month:cM,type:'income',source,name:source,amt,acct,note});if(!incomeSources.includes(source))incomeSources.push(source);pa();closeM('m-income');renderFlow();renderHome();showToast(eEId?'已更新':'已新增');eEId=null;}
@@ -1157,6 +1201,7 @@ function updateWealthPreview(){
   document.getElementById('w-preview').textContent=`這次存入 ${fmt(amt)} · 存入後累計 ${fmt(Math.max(0,base)+amt)}`;
 }
 function openWealthMove(id){
+  if(!id)return go('finance');
   eWId=id;const w=id?wealthMoves.find(x=>x.id===id):null;
   document.getElementById('w-kind').value=w?w.kind:'saving';refreshWealthMoveOptions(w?w.targetId:null,w?w.to:null);
   if(w){document.getElementById('w-target').value=w.targetId;document.getElementById('w-to').value=w.to;document.getElementById('w-amt').value=w.amt;document.getElementById('w-date').value=w.date;document.getElementById('w-note').value=w.note||'';document.getElementById('w-shares').value=w.shares||'';document.getElementById('w-trade-shares').value=(w.kind==='stock'||w.kind==='sell')?(w.shares||''):'';document.getElementById('w-new-stock-name').value='';if(w.kind==='stock'||w.kind==='sell'){const st=stocks.find(s=>s.id===Number(w.targetId));if(st){document.getElementById('w-trade-member').value=st.member;refreshTradeStockOptions(st.member,st.id);}}updateWealthStockFields(w.stockMember,w.stockId,w.stockAction||'existing');document.getElementById('m-wealth-t').textContent=w.kind==='sell'?'編輯賣出存股':w.kind==='stock'?'編輯新購存股':'編輯理財儲蓄';document.getElementById('w-del').style.display='block';}
@@ -1167,7 +1212,7 @@ function applyWealthDelta(w,sign){
   const target=w.kind==='saving'?savings.find(s=>s.id===Number(w.targetId)):stocks.find(s=>s.id===Number(w.targetId));
   if(!target)return;if(w.kind==='saving'){target.saved=Math.max(0,(Number(target.saved)||0)+sign*w.amt);if(w.stockId&&(w.stockAction==='new'||w.stockAction===undefined)){const st=stocks.find(s=>s.id===Number(w.stockId));if(st){st.cost=Math.max(0,(Number(st.cost)||0)+sign*w.amt);st.curVal=Math.max(0,(Number(st.curVal)||0)+sign*w.amt);st.shares=Math.max(0,(Number(st.shares)||0)+sign*(Number(w.shares)||0));}}}else if(w.kind==='sell'){if(sign>0){const held=Number(target.shares)||0;w.costBasis=held>0?Math.min(Number(target.cost)||0,(Number(target.cost)||0)*(Number(w.shares)||0)/held):0;target.shares=Math.max(0,held-(Number(w.shares)||0));target.cost=Math.max(0,(Number(target.cost)||0)-w.costBasis);target.curVal=Math.max(0,(Number(target.curVal)||0)-w.amt);}else{target.shares=Math.max(0,(Number(target.shares)||0)+(Number(w.shares)||0));target.cost=Math.max(0,(Number(target.cost)||0)+(Number(w.costBasis)||0));target.curVal=Math.max(0,(Number(target.curVal)||0)+w.amt);}}else if(w.tradeVersion===2){target.cost=Math.max(0,(Number(target.cost)||0)+sign*w.amt);target.curVal=Math.max(0,(Number(target.curVal)||0)+sign*w.amt);target.shares=Math.max(0,(Number(target.shares)||0)+sign*(Number(w.shares)||0));}else target.cost=Math.max(0,(Number(target.cost)||0)+sign*w.amt);
 }
-function saveWealthMove(){
+function saveWealthMove(){if(finance.opening){showToast('請從財務計畫登記交易','w');return;}
   const kind=document.getElementById('w-kind').value,isTrade=kind==='stock'||kind==='sell',targetId=isTrade?Number(document.getElementById('w-trade-stock').value):Number(document.getElementById('w-target').value),targetName=isTrade?'':document.getElementById('w-target').selectedOptions[0].textContent,to=kind==='sell'?'賣出存股':kind==='stock'?'證券帳戶':document.getElementById('w-to').value,amt=parseFloat(document.getElementById('w-amt').value)||0,date=document.getElementById('w-date').value,note=document.getElementById('w-note').value.trim(),savingTarget=savings.find(s=>s.id===targetId),stockLinked=kind==='saving'&&savingTarget&&to==='存股',stockMember=stockLinked?document.getElementById('w-stock-member').value:'',stockSource=stockLinked?document.getElementById('w-stock-source').value:'existing',newStockName=stockLinked&&stockSource==='new'?document.getElementById('w-new-stock-name').value.trim():'',shares=isTrade?(parseFloat(document.getElementById('w-trade-shares').value)||0):stockLinked?(parseFloat(document.getElementById('w-shares').value)||0):0;
   if(isTrade){const st=stocks.find(s=>s.id===targetId);if(!st){showToast('請選擇股票','w');return;}if(!amt||!date||!shares){showToast(`請填寫${kind==='sell'?'賣出':'買入'}股數、金額和日期`,'w');return;}const old=eWId?wealthMoves.find(w=>w.id===eWId):null;if(kind==='sell'){const available=(Number(st.shares)||0)+(old&&old.kind==='sell'&&Number(old.targetId)===targetId?(Number(old.shares)||0):0);if(shares>available){showToast('賣出股數不可超過目前持股','w');return;}}const move={id:eWId||nid++,kind,targetId,targetName:st.member+' · '+st.name,to,amt,date,note,shares,costBasis:0,tradeVersion:2};if(old){applyWealthDelta(old,-1);Object.assign(old,move);applyWealthDelta(old,1);}else{wealthMoves.push(move);applyWealthDelta(move,1);}pa();closeM('m-wealth');renderHome();if(curPg==='wealth')renderWealth();showToast(kind==='sell'?'賣出存股已記錄':'新購存股已記錄');eWId=null;return;}
   if(!amt||!date){showToast('請填寫金額和日期','w');return;}if(stockLinked&&stockSource==='new'&&!newStockName){showToast('請填寫新股票名稱或代號','w');return;}let stockId=stockLinked&&stockSource==='existing'?(Number(document.getElementById('w-stock-id').value)||null):null;if(stockLinked&&stockSource==='new'){let st=stocks.find(s=>s.member===stockMember&&s.name.trim().toLowerCase()===newStockName.toLowerCase());if(!st){st={id:nid++,member:stockMember,name:newStockName,shares:0,cost:0,curVal:0};stocks.push(st);}stockId=st.id;}if(stockLinked&&!stockId){showToast('請選擇原有持股，或改選「新購存股」','w');return;}const move={id:eWId||nid++,kind,targetId,targetName,to,amt,date,note,stockMember,stockId,shares,stockAction:stockSource};
@@ -1216,14 +1261,14 @@ function saveSaving(){const name=document.getElementById('s-name').value.trim(),
 function delSaving(){if(eSId){const s=savings.find(x=>x.id===eSId);if(s)syncSavingInitialStock(s,null,0);savings=savings.filter(s=>s.id!==eSId);pa();closeM('m-saving');refreshWealthAfterAssetChange();showToast('已刪除');eSId=null;}}
 
 function openStock(id,member){eStId=id;document.getElementById('st-mem').innerHTML=MEMBERS.map(m=>`<option${m===member?' selected':''}>${m}</option>`).join('');if(id){const s=stocks.find(x=>x.id===id);if(s){document.getElementById('st-name').value=s.name;document.getElementById('st-shares').value=s.shares;document.getElementById('st-cost').value=s.cost;document.getElementById('st-val').value=s.curVal;document.getElementById('m-stock-t').textContent='編輯持股';document.getElementById('st-del').style.display='block';}}else{document.getElementById('st-name').value='';document.getElementById('st-shares').value='';document.getElementById('st-cost').value='';document.getElementById('st-val').value='';document.getElementById('m-stock-t').textContent='新增持股';document.getElementById('st-del').style.display='none';}document.getElementById('m-stock').classList.add('show');}
-function saveStock(){const member=document.getElementById('st-mem').value,name=document.getElementById('st-name').value.trim(),shares=parseFloat(document.getElementById('st-shares').value)||0,cost=parseFloat(document.getElementById('st-cost').value)||0,curVal=parseFloat(document.getElementById('st-val').value)||0;if(!name){showToast('請填寫名稱','w');return;}if(eStId){const s=stocks.find(x=>x.id===eStId);if(s){s.member=member;s.name=name;s.shares=shares;s.cost=cost;s.curVal=curVal;}}else stocks.push({id:nid++,member,name,shares,cost,curVal});pa();closeM('m-stock');refreshWealthAfterAssetChange();showToast('已儲存');eStId=null;}
-function delStock(){if(eStId){stocks=stocks.filter(s=>s.id!==eStId);pa();closeM('m-stock');refreshWealthAfterAssetChange();showToast('已刪除');eStId=null;}}
+function saveStock(){if(finance.opening){showToast('請使用財務計畫的買股票或記錄持股估值','w');return;}const member=document.getElementById('st-mem').value,name=document.getElementById('st-name').value.trim(),shares=parseFloat(document.getElementById('st-shares').value)||0,cost=parseFloat(document.getElementById('st-cost').value)||0,curVal=parseFloat(document.getElementById('st-val').value)||0;if(!name){showToast('請填寫名稱','w');return;}if(eStId){const s=stocks.find(x=>x.id===eStId);if(s){s.member=member;s.name=name;s.shares=shares;s.cost=cost;s.curVal=curVal;}}else stocks.push({id:nid++,member,name,shares,cost,curVal});pa();closeM('m-stock');refreshWealthAfterAssetChange();showToast('已儲存');eStId=null;}
+function delStock(){if(finance.opening){showToast('請使用財務計畫的賣股票','w');return;}if(eStId){stocks=stocks.filter(s=>s.id!==eStId);pa();closeM('m-stock');refreshWealthAfterAssetChange();showToast('已刪除');eStId=null;}}
 
 function openBig(id){eBId=id;if(id){const b=bigitems.find(x=>x.id===id);if(b){document.getElementById('b-type').value=b.type;document.getElementById('b-name').value=b.name;document.getElementById('b-amt').value=b.amt;document.getElementById('b-date').value=b.date||'';document.getElementById('b-note').value=b.note||'';document.getElementById('m-big-t').textContent='編輯重大收支';document.getElementById('b-del').style.display='block';}}else{document.getElementById('b-type').value='income';document.getElementById('b-name').value='';document.getElementById('b-amt').value='';document.getElementById('b-date').value=cY+'-'+String(cM+1).padStart(2,'0')+'-01';document.getElementById('b-note').value='';document.getElementById('m-big-t').textContent='新增重大收支';document.getElementById('b-del').style.display='none';}document.getElementById('m-big').classList.add('show');}
 function saveBig(){const type=document.getElementById('b-type').value,name=document.getElementById('b-name').value.trim(),amt=parseFloat(document.getElementById('b-amt').value)||0,date=document.getElementById('b-date').value,note=document.getElementById('b-note').value.trim();if(!name||!amt){showToast('請填寫名稱和金額','w');return;}if(eBId){const b=bigitems.find(x=>x.id===eBId);if(b){b.type=type;b.name=name;b.amt=amt;b.date=date;b.note=note;}}else bigitems.push({id:nid++,type,name,amt,date,note});pa();closeM('m-big');renderBigitems();renderHome();showToast('已儲存');eBId=null;}
 function delBig(){if(eBId){bigitems=bigitems.filter(b=>b.id!==eBId);pa();closeM('m-big');renderBigitems();renderHome();showToast('已刪除');eBId=null;}}
 
-function openAutoInc(id){eAiId=id;document.getElementById('ai-pay').innerHTML=payOptionsHTML();document.getElementById('ai-pay').onchange=function(){handlePaySelectChange(this);};if(id){const ai=autoIncome.find(x=>x.id===id);if(ai){document.getElementById('ai-name').value=ai.name;document.getElementById('ai-amt').value=ai.amt;document.getElementById('ai-pay').value=ai.acct;document.getElementById('m-autoinc-t').textContent='編輯固定收入';document.getElementById('ai-del').style.display='block';}}else{document.getElementById('ai-name').value='';document.getElementById('ai-amt').value='';document.getElementById('m-autoinc-t').textContent='新增固定收入';document.getElementById('ai-del').style.display='none';}document.getElementById('m-autoinc').classList.add('show');}
+function openAutoInc(id){if(!id)return openRule();const item=autoIncome.find(a=>a.id===id);if(item)return openRule('legacy-'+id,item);eAiId=id;document.getElementById('ai-pay').innerHTML=payOptionsHTML();document.getElementById('ai-pay').onchange=function(){handlePaySelectChange(this);};if(id){const ai=autoIncome.find(x=>x.id===id);if(ai){document.getElementById('ai-name').value=ai.name;document.getElementById('ai-amt').value=ai.amt;document.getElementById('ai-pay').value=ai.acct;document.getElementById('m-autoinc-t').textContent='編輯固定收入';document.getElementById('ai-del').style.display='block';}}else{document.getElementById('ai-name').value='';document.getElementById('ai-amt').value='';document.getElementById('m-autoinc-t').textContent='新增固定收入';document.getElementById('ai-del').style.display='none';}document.getElementById('m-autoinc').classList.add('show');}
 function saveAutoInc(){const name=document.getElementById('ai-name').value.trim(),amt=parseFloat(document.getElementById('ai-amt').value)||0,acct=document.getElementById('ai-pay').value;if(!name||!amt){showToast('請填寫名稱和金額','w');return;}if(eAiId){const ai=autoIncome.find(x=>x.id===eAiId);if(ai){ai.name=name;ai.amt=amt;ai.acct=acct;}}else autoIncome.push({id:nid++,name,amt,acct});pa();closeM('m-autoinc');renderAutoIncList();renderBudgetBalance();showToast('已儲存，下個月起會自動帶入');eAiId=null;}
 function delAutoInc(){if(eAiId){autoIncome=autoIncome.filter(a=>a.id!==eAiId);pa();closeM('m-autoinc');renderAutoIncList();renderBudgetBalance();showToast('已刪除');eAiId=null;}}
 
@@ -1358,7 +1403,9 @@ function saveCC(){
   const dueDay=Math.max(0,parseInt(document.getElementById('cc-due-day').value)||0);
   const total=parseFloat(document.getElementById('cc-total').value)||0;
   const carryover=Math.max(0,parseFloat(document.getElementById('cc-carryover').value)||0);
-  const payments=ccPaymentsTemp.filter(p=>(Number(p.amt)||0)>0).map(p=>({date:p.date||'',amt:Math.max(0,Number(p.amt)||0)}));
+  const payments=ccPaymentsTemp.filter(p=>(Number(p.amt)||0)>0).map(p=>({...p,date:p.date||'',amt:Math.max(0,Number(p.amt)||0)}));
+  const previous=eCCId?ccPayments(ccbills.find(c=>c.id===eCCId)):[];
+  if (finance.opening && JSON.stringify(payments)!==JSON.stringify(previous)) {showToast('請從財務計畫的「繳卡費」登記付款帳戶','w');return;}
   const paidAmount=payments.reduce((sum,p)=>sum+p.amt,0);
   const paidDate=payments.length?payments[payments.length-1].date||'':'';
   const restCat=document.getElementById('cc-restcat').value;
@@ -1371,7 +1418,7 @@ function saveCC(){
   else ccbills.push({id:nid++,year:cY,month:cM,name,total,carryover,payments,paidAmount,paidDate,paymentTracked:true,restCat,items});
   recalculateTrackedCCCarryovers();pa();closeM('m-cc');renderFlow();renderHome();showToast('已儲存');eCCId=null;
 }
-function delCC(){if(eCCId){ccbills=ccbills.filter(c=>c.id!==eCCId);recalculateTrackedCCCarryovers();pa();closeM('m-cc');renderFlow();renderHome();showToast('已刪除');eCCId=null;}}
+function delCC(){if(finance.movements.some(m=>m.bill===eCCId)){showToast('帳單已有連動付款，請先處理付款紀錄','w');return;}if(eCCId){ccbills=ccbills.filter(c=>c.id!==eCCId);recalculateTrackedCCCarryovers();pa();closeM('m-cc');renderFlow();renderHome();showToast('已刪除');eCCId=null;}}
 
 function exportData(){
   pa();rememberView();
@@ -1399,7 +1446,7 @@ function importData(input){
   };
   reader.readAsText(file);
 }
-function startNewYear(){const ny=cY+1;sv('hbv4_backup_'+cY,JSON.stringify({entries,accts,budgets,savings,stocks,bigitems,ccbills}));entries=[];ccbills=[];cY=ny;cM=0;rememberView();document.getElementById('mlabel').textContent=MN[0];document.getElementById('yr-label').textContent=ny;pa();goHome();showToast(ny+'年度開始！舊資料已備份');}
+function startNewYear(){startFinanceYear();}
 function exportPDF(){
   const ye=entries.filter(e=>e.year===cY);
   const bigYear=bigitems.filter(b=>(b.date||'').startsWith(String(cY)));
@@ -1417,14 +1464,18 @@ function exportPDF(){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html'}));a.download=cY+'年度財務報告.html';a.click();showToast('已匯出！');
 }
 
+</script>
+<script src="planning.js"></script>
+<script>
 document.getElementById('mlabel').textContent=MN[cM];
 document.getElementById('yr-label').textContent=cY;
 document.getElementById('h-yr').textContent=cY;
 migrateETFCategory();
 migrateSavingInitialAmounts();
-ensureAutoIncome(cY,cM);
+
 renderAll();
-initCloudSync();
+initCloudSync().finally(refreshFinance);
+setInterval(()=>{if(!document.hidden)refreshFinance();},60000);
 </script>
 </body>
 </html>
