@@ -585,7 +585,6 @@ function renderFinance() {
     }).join('')+'</details>'+draft.map(renderPlanRow).join('')+
     '<h2>'+month+' 應收應付</h2>'+monthly.map(renderPlanRow).join('')+
     '<details><summary>固定設定和生效月份</summary>'+autoIncome.filter(a=>!finance.rules.some(r=>r.key==='legacy-'+a.id)).map(a=>financeRow(a.name,'原固定收入設定 · '+money(a.amt),financeAction('openAutoInc('+Number(a.id)+')','設定自動入帳'))).join('')+finance.rules.map(r=>financeRow(r.name,r.month+' 起 · '+money(r.amount),financeAction("openRule('"+r.key+"')",'設定變更'))).join('')+'</details>'+
-    '<h2>記一筆</h2>'+Object.entries(kinds).map(([k,label])=>financeAction("openMovement('"+k+"')",label)).join('')+
     (!finance.opening?financeAction('openFinanceSetup()','核對起始餘額'):'')+
     '<h3>本月交易</h3>'+movements.slice().sort(ordering).reverse().map(m=>financeRow(m.name,m.date+' · '+kinds[m.kind]+' '+money(m.amount)+(m.from?' · '+accountName(m.from):'')+(m.to?' → '+accountName(m.to):''),m.allocation?'':
       financeAction("openMovement('"+m.kind+"','','"+m.id+"')",'編輯'))).join('')+
